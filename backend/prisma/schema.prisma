@@ -1,0 +1,644 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// 1. 用户管理系统表结构
+// ============================================
+
+// 1.1 用户基础信息表
+model User {
+  id                BigInt     @id @default(autoincrement())
+  username          String     @unique @db.VarChar(50)
+  email             String     @unique @db.VarChar(100)
+  passwordHash      String     @db.VarChar(255)
+  firstName         String?    @db.VarChar(50)
+  lastName          String?    @db.VarChar(50)
+  displayName       String?    @db.VarChar(100)
+  avatarUrl         String?    @db.VarChar(500)
+  role              UserRole   @default(STUDENT)
+  status            UserStatus @default(ACTIVE)
+  emailVerified     Boolean    @default(false)
+  lastLoginAt       DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  // Relations
+  coursesCreated    Course[]           @relation("CourseInstructor")
+  courseEnrollments CourseEnrollment[]
+  learningProgress  LearningProgress[]
+  quizAttempts      QuizAttempt[]
+  certificates      Certificate[]
+  createdQuizzes    Quiz[]         @relation("QuizCreator")
+  wrongAnswers      WrongAnswer[]   @relation("WrongAnswerUser")
+  questionBank      QuestionBank[]  @relation("QuestionBankCreator")
+  generationStrategies PaperGenerationStrategy[] @relation("GenerationStrategyCreator")
+
+  @@map("users")
+}
+
+// ============================================
+// 2. 课件管理系统表结构
+// ============================================
+
+// 2.1 课程分类表
+model CourseCategory {
+  id          BigInt       @id @default(autoincrement())
+  name        String       @db.VarChar(100)
+  code        String       @unique @db.VarChar(50)
+  description String?      @db.Text
+  parentId    BigInt?
+  iconUrl     String?      @db.VarChar(500)
+  sortOrder   Int          @default(0)
+  status      EntityStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now())
+
+  // Relations
+  parent      CourseCategory? @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    CourseCategory[] @relation("CategoryHierarchy")
+  courses     Course[]
+
+  @@map("course_categories")
+}
+
+// 2.2 课程表
+model Course {
+  id                    BigInt            @id @default(autoincrement())
+  title                 String            @db.VarChar(200)
+  description           String?           @db.Text
+  code                  String            @unique @db.VarChar(50)
+  categoryId            BigInt?
+  tags                  String[]
+  difficultyLevel       Int               @default(1)
+  estimatedHours        Int?
+  thumbnailUrl          String?           @db.VarChar(500)
+  status                CourseStatus      @default(DRAFT)
+  isPublic              Boolean           @default(false)
+  enrollmentType        EnrollmentType    @default(OPEN)
+  price                 Decimal           @default(0.00) @db.Decimal(10, 2)
+  currency              String            @default("CNY") @db.VarChar(3)
+  maxEnrollments        Int?
+  currentEnrollments    Int               @default(0)
+  ratingAvg             Decimal           @default(0.00) @db.Decimal(3, 2)
+  ratingCount           Int               @default(0)
+  viewCount             Int               @default(0)
+  createdBy             BigInt
+  publishedAt           DateTime?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  // Relations
+  category              CourseCategory?   @relation(fields: [categoryId], references: [id])
+  creator               User              @relation("CourseInstructor", fields: [createdBy], references: [id])
+  modules               CourseModule[]
+  enrollments           CourseEnrollment[]
+  learningProgress      LearningProgress[]
+  quizzes               Quiz[]
+  certificates          Certificate[]
+
+  @@map("courses")
+}
+
+// 2.3 课程模块表
+model CourseModule {
+  id               BigInt       @id @default(autoincrement())
+  courseId         BigInt
+  title            String       @db.VarChar(200)
+  description      String?      @db.Text
+  orderIndex       Int
+  estimatedMinutes Int?
+  isMandatory      Boolean      @default(true)
+  status           EntityStatus @default(ACTIVE)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  // Relations
+  course           Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  materials        CourseMaterial[]
+  quizzes          Quiz[]
+  learningProgress LearningProgress[]
+
+  @@unique([courseId, orderIndex])
+  @@map("course_modules")
+}
+
+// 2.4 课件材料表
+model CourseMaterial {
+  id              BigInt       @id @default(autoincrement())
+  moduleId        BigInt
+  title           String       @db.VarChar(200)
+  description     String?      @db.Text
+  type            MaterialType
+  fileUrl         String?      @db.VarChar(1000)
+  fileName        String?      @db.VarChar(500)
+  fileSize        BigInt?
+  fileFormat      String?      @db.VarChar(20)
+  durationSeconds Int?
+  downloadUrl     String?      @db.VarChar(1000)
+  embedCode       String?      @db.Text
+  orderIndex      Int
+  isDownloadable  Boolean      @default(false)
+  isMandatory     Boolean      @default(true)
+  version         Int          @default(1)
+  status          EntityStatus @default(ACTIVE)
+  metadata        Json         @default("{}")
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  // Relations
+  module          CourseModule     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  learningProgress LearningProgress[]
+
+  @@unique([moduleId, orderIndex])
+  @@map("course_materials")
+}
+
+// 2.5 课程注册表
+model CourseEnrollment {
+  id                 BigInt        @id @default(autoincrement())
+  userId             BigInt
+  courseId           BigInt
+  enrolledAt         DateTime      @default(now())
+  completedAt        DateTime?
+  progressPercentage Decimal       @default(0.00) @db.Decimal(5, 2)
+  status             LearningStatus @default(NOT_STARTED)
+  certificateUrl     String?       @db.VarChar(500)
+  lastAccessedAt     DateTime      @default(now())
+
+  // Relations
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course             Course        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  certificates       Certificate[]
+
+  @@unique([userId, courseId])
+  @@map("course_enrollments")
+}
+
+// ============================================
+// 3. 测验考试系统表结构
+// ============================================
+
+// 3.1 测验表
+model Quiz {
+  id                BigInt       @id @default(autoincrement())
+  title             String       @db.VarChar(200)
+  description       String?      @db.Text
+  type              QuizType     @default(PRACTICE)
+  courseId          BigInt?
+  moduleId          BigInt?
+  timeLimitMinutes  Int?
+  maxAttempts       Int          @default(1)
+  passingScore      Decimal?     @db.Decimal(5, 2)
+  randomizeQuestions Boolean     @default(false)
+  randomizeAnswers  Boolean     @default(false)
+  showAnswersAfter  Boolean     @default(true)
+  allowReview       Boolean     @default(true)
+  status            EntityStatus @default(DRAFT)
+  createdBy         BigInt
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  // Relations
+  course            Course?      @relation(fields: [courseId], references: [id])
+  module            CourseModule? @relation(fields: [moduleId], references: [id])
+  creator           User         @relation("QuizCreator", fields: [createdBy], references: [id])
+  questions         QuizQuestion[]
+  attempts          QuizAttempt[]
+
+  @@map("quizzes")
+}
+
+// 3.2 测验题目表
+model QuizQuestion {
+  id             BigInt       @id @default(autoincrement())
+  quizId         BigInt
+  questionText   String       @db.Text
+  questionType   QuestionType
+  explanation    String?      @db.Text
+  difficultyLevel Int         @default(1)
+  points         Decimal      @default(1.00) @db.Decimal(5, 2)
+  orderIndex     Int?
+  timeLimitSeconds Int?
+  hasMedia       Boolean      @default(false)
+  mediaUrl       String?      @db.VarChar(500)
+  mediaType      String?      @db.VarChar(20)
+  tags           String[]
+  metadata       Json         @default("{}")
+  knowledgePoints String[]    @default([])
+  correctAnswer  String?      @db.Text
+  testCases      Json?        @default("[]")
+  templateCode   String?      @db.Text
+  language       String?      @db.VarChar(20)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  // Relations
+  quiz           Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  answers        QuizAnswer[]
+  attemptAnswers QuizAttemptAnswer[]
+  questionBank   QuestionBankQuestion?
+
+  @@map("quiz_questions")
+}
+
+// 3.3 测验答案表
+model QuizAnswer {
+  id          BigInt   @id @default(autoincrement())
+  questionId  BigInt
+  answerText  String   @db.Text
+  isCorrect   Boolean
+  orderIndex  Int?
+  explanation String?  @db.Text
+  feedback    String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  // Relations
+  question    QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  attemptAnswers QuizAttemptAnswer[]
+
+  @@map("quiz_answers")
+}
+
+// 3.4 测验尝试记录表
+model QuizAttempt {
+  id             BigInt         @id @default(autoincrement())
+  quizId         BigInt
+  userId         BigInt
+  attemptNumber  Int
+  startedAt      DateTime       @default(now())
+  completedAt    DateTime?
+  timeTakenSeconds Int?
+  totalPoints    Decimal?       @db.Decimal(6, 2)
+  earnedPoints   Decimal?       @db.Decimal(6, 2)
+  scorePercentage Decimal?       @db.Decimal(5, 2)
+  status         AttemptStatus  @default(IN_PROGRESS)
+  answersData    Json           @default("{}")
+  feedbackData   Json           @default("{}")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  // Relations
+  quiz           Quiz           @relation(fields: [quizId], references: [id])
+  user           User           @relation(fields: [userId], references: [id])
+  answers        QuizAttemptAnswer[]
+  wrongAnswers   WrongAnswer[]
+  monitoringLogs ExamMonitoringLog[]
+
+  @@unique([quizId, userId, attemptNumber])
+  @@map("quiz_attempts")
+}
+
+// 3.5 测验答案提交记录表
+model QuizAttemptAnswer {
+  id             BigInt   @id @default(autoincrement())
+  attemptId      BigInt
+  questionId     BigInt
+  answerId       BigInt?
+  answerText     String?  @db.Text
+  isCorrect      Boolean?
+  pointsEarned   Decimal  @default(0.00) @db.Decimal(5, 2)
+  timeTakenSeconds Int?
+  answeredAt     DateTime @default(now())
+
+  // Relations
+  attempt        QuizAttempt    @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       QuizQuestion   @relation(fields: [questionId], references: [id])
+  answer         QuizAnswer?    @relation(fields: [answerId], references: [id])
+
+  @@unique([attemptId, questionId])
+  @@map("quiz_attempt_answers")
+}
+
+// ============================================
+// 4. 学习数据分析系统表结构
+// ============================================
+
+// 4.1 学习进度表
+model LearningProgress {
+  id                 BigInt         @id @default(autoincrement())
+  userId             BigInt
+  courseId           BigInt?
+  moduleId           BigInt?
+  materialId         BigInt?
+  status             LearningStatus @default(NOT_STARTED)
+  progressPercentage Decimal        @default(0.00) @db.Decimal(5, 2)
+  timeSpentSeconds   Int            @default(0)
+  lastPosition       Int            @default(0)
+  completionDate     DateTime?
+  lastAccessedAt     DateTime       @default(now())
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  // Relations
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course             Course?        @relation(fields: [courseId], references: [id])
+  module             CourseModule?  @relation(fields: [moduleId], references: [id])
+  material           CourseMaterial? @relation(fields: [materialId], references: [id])
+
+  @@unique([userId, courseId, moduleId, materialId])
+  @@map("learning_progress")
+}
+
+// ============================================
+// 5. 题库管理系统表结构
+// ============================================
+
+// 5.1 题库表
+model QuestionBank {
+  id              BigInt       @id @default(autoincrement())
+  name            String       @db.VarChar(200)
+  description     String?      @db.Text
+  categoryId      BigInt?
+  difficulty      Int          @default(1)
+  questionType    QuestionType
+  questionText    String       @db.Text
+  explanation     String?      @db.Text
+  correctAnswer   String       @db.Text
+  testCases       Json?        @default("[]")
+  templateCode    String?      @db.Text
+  language        String?      @db.VarChar(20)
+  points          Decimal      @default(1.00) @db.Decimal(5, 2)
+  tags            String[]
+  knowledgePoints String[]     @default([])
+  hasMedia        Boolean      @default(false)
+  mediaUrl        String?      @db.VarChar(500)
+  mediaType       String?      @db.VarChar(20)
+  usageCount      Int          @default(0)
+  correctRate     Decimal      @default(0.00) @db.Decimal(5, 2)
+  status          EntityStatus @default(ACTIVE)
+  createdBy       BigInt
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  // Relations
+  questions       QuestionBankQuestion[]
+  creator         User         @relation("QuestionBankCreator", fields: [createdBy], references: [id])
+
+  @@map("question_bank")
+}
+
+// 5.2 题库题目关联表
+model QuestionBankQuestion {
+  id          BigInt   @id @default(autoincrement())
+  questionId  BigInt
+  quizId      BigInt
+  addedAt     DateTime @default(now())
+
+  // Relations
+  question    QuizQuestion @relation(fields: [questionId], references: [id])
+  quiz        Quiz         @relation(fields: [quizId], references: [id])
+
+  @@unique([questionId, quizId])
+  @@map("question_bank_questions")
+}
+
+// ============================================
+// 6. 错题本系统表结构
+// ============================================
+
+// 6.1 错题记录表
+model WrongAnswer {
+  id                BigInt   @id @default(autoincrement())
+  userId            BigInt
+  questionId        BigInt
+  attemptId         BigInt
+  userAnswer        String   @db.Text
+  correctAnswer     String   @db.Text
+  isCorrect         Boolean  @default(false)
+  reviewStatus      ReviewStatus @default(NOT_REVIEWED)
+  reviewNote        String?  @db.Text
+  masteredAt        DateTime?
+  reviewCount       Int      @default(0)
+  lastReviewedAt    DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  user              User     @relation("WrongAnswerUser", fields: [userId], references: [id])
+  question          QuizQuestion @relation(fields: [questionId], references: [id])
+  attempt           QuizAttempt @relation(fields: [attemptId], references: [id])
+
+  @@unique([userId, questionId, attemptId])
+  @@map("wrong_answers")
+}
+
+// ============================================
+// 7. 考试监控表结构
+// ============================================
+
+// 7.1 考试监控日志表
+model ExamMonitoringLog {
+  id            BigInt           @id @default(autoincrement())
+  attemptId     BigInt
+  eventType     MonitoringEventType
+  eventDescription String?        @db.Text
+  eventData     Json             @default("{}")
+  ipAddress     String?          @db.VarChar(45)
+  userAgent     String?          @db.VarChar(500)
+  timestamp     DateTime         @default(now())
+  severity      LogSeverity      @default(INFO)
+
+  // Relations
+  attempt       QuizAttempt      @relation(fields: [attemptId], references: [id])
+
+  @@map("exam_monitoring_logs")
+}
+
+// ============================================
+// 8. 智能组卷配置表
+// ============================================
+
+// 8.1 组卷策略表
+model PaperGenerationStrategy {
+  id                  BigInt           @id @default(autoincrement())
+  name                String           @db.VarChar(200)
+  description         String?          @db.Text
+  totalPoints         Decimal          @db.Decimal(8, 2)
+  timeLimitMinutes    Int
+  questionDistribution Json             @default("{}")
+  difficultyDistribution Json           @default("{}")
+  knowledgePointDistribution Json       @default("{}")
+  randomSeed          String?
+  status              EntityStatus     @default(ACTIVE)
+  createdBy           BigInt
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  // Relations
+  creator             User             @relation("GenerationStrategyCreator", fields: [createdBy], references: [id])
+  generatedExams      GeneratedExam[]
+
+  @@map("paper_generation_strategies")
+}
+
+// 8.2 生成试卷记录表
+model GeneratedExam {
+  id                  BigInt           @id @default(autoincrement())
+  strategyId          BigInt
+  title               String           @db.VarChar(200)
+  description         String?          @db.Text
+  questionIds         BigInt[]
+  configData          Json             @default("{}")
+  createdAt           DateTime         @default(now())
+
+  // Relations
+  strategy            PaperGenerationStrategy @relation(fields: [strategyId], references: [id])
+
+  @@map("generated_exams")
+}
+
+// ============================================
+// 9. 证书表
+// ============================================
+
+model Certificate {
+  id               BigInt   @id @default(autoincrement())
+  userId           BigInt
+  courseId         BigInt
+  quizId           BigInt?
+  certificateUrl   String   @db.VarChar(500)
+  templateId       String?  @db.VarChar(50)
+  customData       Json     @default("{}")
+  issuedAt         DateTime @default(now())
+  verifiedAt       DateTime?
+  verificationCode String   @unique @db.VarChar(50)
+  status           CertificateStatus @default(ACTIVE)
+
+  // Relations
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course           Course   @relation(fields: [courseId], references: [id])
+  quiz             Quiz?    @relation(fields: [quizId], references: [id])
+  enrollment       CourseEnrollment @relation(fields: [userId, courseId], references: [userId, courseId])
+
+  @@unique([userId, courseId, quizId])
+  @@map("certificates")
+}
+
+// ============================================
+// 6. 枚举类型定义
+// ============================================
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum UserRole {
+  ADMIN
+  INSTRUCTOR
+  STUDENT
+}
+
+enum EntityStatus {
+  ACTIVE
+  INACTIVE
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  DELETED
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  DELETED
+}
+
+enum EnrollmentType {
+  OPEN
+  INVITATION
+  PAYMENT
+}
+
+enum MaterialType {
+  DOCUMENT
+  VIDEO
+  AUDIO
+  IMAGE
+  QUIZ
+  ASSIGNMENT
+  LINK
+}
+
+enum QuizType {
+  PRACTICE
+  EXAM
+  SURVEY
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  FILL_BLANK
+  SHORT_ANSWER
+  ESSAY
+  PROGRAMMING
+  MATCHING
+  DRAG_DROP
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  TIMEOUT
+  ABANDONED
+}
+
+enum LearningStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  SKIPPED
+}
+
+enum ReviewStatus {
+  NOT_REVIEWED
+  REVIEWING
+  MASTERED
+  NEED_PRACTICE
+}
+
+enum MonitoringEventType {
+  EXAM_START
+  EXAM_END
+  TAB_SWITCH
+  COPY_ATTEMPT
+  PASTE_ATTEMPT
+  RIGHT_CLICK
+  KEYBOARD_SHORTCUT
+  WINDOW_BLUR
+  WINDOW_FOCUS
+  FULLSCREEN_EXIT
+  SUSPICIOUS_ACTIVITY
+  NETWORK_DISCONNECT
+  RECONNECT
+  ANSWER_CHANGE
+  TIME_WARNING
+  AUTO_SUBMIT
+}
+
+enum LogSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+enum CertificateStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  SUSPENDED
+}

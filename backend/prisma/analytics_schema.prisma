@@ -1,0 +1,159 @@
+// ============================================
+// 10. 数据分析系统表结构
+// ============================================
+
+// 10.1 系统访问日志表
+model SystemAccessLog {
+  id           BigInt    @id @default(autoincrement())
+  userId       BigInt?
+  sessionId    String?   @db.VarChar(255)
+  ipAddress    String?   @db.VarChar(45)
+  userAgent    String?   @db.VarChar(1000)
+  path         String    @db.VarChar(500)
+  method       String    @db.VarChar(10)
+  statusCode   Int
+  responseTime Int?
+  errorMessage String?   @db.Text
+  timestamp    DateTime  @default(now())
+
+  @@map("system_access_logs")
+}
+
+// 10.2 AI助手对话记录表
+model AIConversation {
+  id           BigInt     @id @default(autoincrement())
+  userId       BigInt
+  sessionId    String     @db.VarChar(255)
+  messageId    String     @unique @db.VarChar(100)
+  conversation Json       @default("{}")
+  questionType String?    @db.VarChar(50)
+  responseTime Int?       // 响应时间（毫秒）
+  tokensUsed   Int?       // 使用的token数量
+  rating       Int?       // 用户评分 1-5
+  feedback     String?    @db.Text
+  timestamp    DateTime   @default(now())
+
+  @@map("ai_conversations")
+}
+
+// 10.3 学习行为分析表
+model LearningBehavior {
+  id               BigInt       @id @default(autoincrement())
+  userId           BigInt
+  sessionId        String?      @db.VarChar(255)
+  behaviorType     BehaviorType
+  entityType       String       @db.VarChar(50) // course, module, material, quiz
+  entityId         BigInt
+  duration         Int?         // 持续时间（秒）
+  metadata         Json         @default("{}")
+  timestamp        DateTime     @default(now())
+
+  @@map("learning_behaviors")
+}
+
+// 10.4 性能指标缓存表
+model PerformanceMetrics {
+  id          BigInt   @id @default(autoincrement())
+  metricName  String   @db.VarChar(100)
+  metricValue Json     @default("{}")
+  timeRange   String   @db.VarChar(50) // daily, weekly, monthly
+  calculatedAt DateTime @default(now())
+  expiresAt   DateTime
+
+  @@unique([metricName, timeRange])
+  @@map("performance_metrics")
+}
+
+// 10.5 报表配置表
+model ReportConfig {
+  id           BigInt       @id @default(autoincrement())
+  name         String       @db.VarChar(200)
+  description  String?      @db.Text
+  type         ReportType
+  config       Json         @default("{}")
+  schedule     String?      @db.VarChar(100) // cron表达式
+  recipients   String[]     @default([])
+  isActive     Boolean      @default(true)
+  createdBy    BigInt
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@map("report_configs")
+}
+
+// 10.6 财务交易记录表
+model FinancialTransaction {
+  id            BigInt         @id @default(autoincrement())
+  userId        BigInt
+  type          TransactionType
+  amount        Decimal        @db.Decimal(10, 2)
+  currency      String         @default("CNY") @db.VarChar(3)
+  description   String?        @db.Text
+  referenceId   BigInt?        // 关联的课程或订单ID
+  status        TransactionStatus @default(PENDING)
+  paymentMethod String?        @db.VarChar(50)
+  gatewayTxnId  String?        @db.VarChar(200)
+  metadata      Json           @default("{}")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@map("financial_transactions")
+}
+
+// 10.7 实时统计表
+model RealtimeStats {
+  id          BigInt   @id @default(autoincrement())
+  metricName  String   @db.VarChar(100)
+  value       Json     @default("{}")
+  updatedAt   DateTime @updatedAt
+
+  @@unique([metricName])
+  @@map("realtime_stats")
+}
+
+// ============================================
+// 11. 数据分析枚举类型定义
+// ============================================
+
+enum BehaviorType {
+  LOGIN
+  LOGOUT
+  VIEW_COURSE
+  VIEW_MATERIAL
+  START_QUIZ
+  SUBMIT_QUIZ
+  COMPLETE_LESSON
+  DOWNLOAD_MATERIAL
+  SEARCH
+  BOOKMARK
+  SHARE
+  PAUSE_VIDEO
+  RESUME_VIDEO
+  SEEK_VIDEO
+}
+
+enum ReportType {
+  USER_ACTIVITY
+  COURSE_PERFORMANCE
+  LEARNING_PROGRESS
+  FINANCIAL_SUMMARY
+  AI_USAGE_STATS
+  SYSTEM_HEALTH
+  CUSTOM
+}
+
+enum TransactionType {
+  PURCHASE
+  REFUND
+  SUBSCRIPTION
+  BONUS
+  PENALTY
+}
+
+enum TransactionStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
+  REFUNDED
+}
